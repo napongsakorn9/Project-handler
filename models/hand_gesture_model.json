@@ -1,0 +1,18 @@
+{
+  "label_to_index": {
+    "idle": 0,
+    "left": 1,
+    "right": 2,
+    "near": 3,
+    "far": 4,
+    "grip": 5
+  },
+  "index_to_label": {
+    "0": "idle",
+    "1": "left",
+    "2": "right",
+    "3": "near",
+    "4": "far",
+    "5": "grip"
+  }
+}

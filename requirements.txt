@@ -1,0 +1,14 @@
+# Core runtime dependencies for the AI robotic arm project
+# Install with: pip install -r requirements.txt
+
+opencv-python>=4.9.0
+mediapipe==0.10.14
+numpy>=1.26.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
+pyserial>=3.5
+pytest>=8.0.0
+PyYAML>=6.0.0
+
+# Optional but recommended for fresh environment setup
+# python -m pip install --upgrade pip setuptools wheel
