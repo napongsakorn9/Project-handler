@@ -9,29 +9,48 @@ Servo gripperServo;
 
 String inputBuffer = "";
 
-void setup() {
-  Serial.begin(115200);
+int clampAngle(int value) {
+  return constrain(value, 0, 180);
+}
+
+void applyServoAngles(const int values[6]) {
+  baseServo.write(clampAngle(values[0]));
+  shoulderServo.write(clampAngle(values[1]));
+  elbowServo.write(clampAngle(values[2]));
+  wristYawServo.write(clampAngle(values[3]));
+  wristPitchServo.write(clampAngle(values[4]));
+  gripperServo.write(clampAngle(values[5]));
+}
+
+void setHomePosition() {
+  int home[6] = {90, 90, 90, 90, 90, 30};
+  applyServoAngles(home);
+}
+
+void attachServos() {
   baseServo.attach(3);
   shoulderServo.attach(5);
   elbowServo.attach(6);
   wristYawServo.attach(9);
   wristPitchServo.attach(10);
   gripperServo.attach(11);
+}
 
-  baseServo.write(90);
-  shoulderServo.write(90);
-  elbowServo.write(90);
-  wristYawServo.write(90);
-  wristPitchServo.write(90);
-  gripperServo.write(30);
+void setup() {
+  Serial.begin(115200);
+  attachServos();
+  setHomePosition();
+  Serial.println("READY");
 }
 
 void loop() {
   while (Serial.available() > 0) {
     char c = Serial.read();
-    if (c == '\n') {
-      handleCommand(inputBuffer);
-      inputBuffer = "";
+    if (c == '\n' || c == '\r') {
+      if (inputBuffer.length() > 0) {
+        handleCommand(inputBuffer);
+        inputBuffer = "";
+      }
     } else {
       inputBuffer += c;
     }
@@ -39,29 +58,41 @@ void loop() {
 }
 
 void handleCommand(String payload) {
-  int servoCount = 0;
   int values[6] = {90, 90, 90, 90, 90, 30};
 
+  if (payload.length() == 0) {
+    setHomePosition();
+    return;
+  }
+
   int startIndex = 0;
-  for (int i = 0; i <= payload.length(); i++) {
-    if (payload[i] == ',' || i == payload.length()) {
-      String segment = payload.substring(startIndex, i);
-      int separator = segment.indexOf(':');
-      if (separator >= 0) {
-        int servoId = segment.substring(0, separator).toInt();
-        int angle = segment.substring(separator + 1).toInt();
-        if (servoId >= 1 && servoId <= 6) {
-          values[servoId - 1] = angle;
-        }
+  int commaIndex = payload.indexOf(',');
+
+  while (true) {
+    String segment = (commaIndex >= 0)
+      ? payload.substring(startIndex, commaIndex)
+      : payload.substring(startIndex);
+
+    int separator = segment.indexOf(':');
+    if (separator > 0 && separator < segment.length() - 1) {
+      int servoId = segment.substring(0, separator).toInt();
+      int angle = segment.substring(separator + 1).toInt();
+
+      if (servoId >= 1 && servoId <= 6) {
+        values[servoId - 1] = clampAngle(angle);
       }
-      startIndex = i + 1;
+    }
+
+    if (commaIndex < 0) {
+      break;
+    }
+
+    startIndex = commaIndex + 1;
+    commaIndex = payload.indexOf(',', startIndex);
+    if (commaIndex == -1 && startIndex >= payload.length()) {
+      break;
     }
   }
 
-  baseServo.write(values[0]);
-  shoulderServo.write(values[1]);
-  elbowServo.write(values[2]);
-  wristYawServo.write(values[3]);
-  wristPitchServo.write(values[4]);
-  gripperServo.write(values[5]);
+  applyServoAngles(values);
 }
