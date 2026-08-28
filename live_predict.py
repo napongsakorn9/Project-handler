@@ -35,6 +35,10 @@ class LivePredictor:
             min_tracking_confidence=0.7,
         )
         self.bridge = SerialBridge(serial_port) if serial_port else SerialBridge()
+        if self.bridge.serial_conn is None:
+            print("Arduino not connected. Running camera prediction only. Use --port /dev/ttyUSB0 or COM3 to enable control.")
+        else:
+            print(f"Arduino connected on {self.bridge.port}")
 
     def run(self, camera_index: int = 0):
         cap = cv2.VideoCapture(camera_index)
@@ -58,6 +62,7 @@ class LivePredictor:
 
                 if self.bridge.serial_conn is not None:
                     self.bridge.send_command(command)
+                    self.bridge.send_status(prediction)
 
                 cv2.putText(
                     frame,
