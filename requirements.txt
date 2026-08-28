@@ -1,4 +1,4 @@
-# Core runtime dependencies for the AI robotic arm project
+# Core runtime dependencies for the AI hand-controlled robotic arm project
 # Install with: pip install -r requirements.txt
 
 opencv-python>=4.9.0
@@ -10,5 +10,5 @@ pyserial>=3.5
 pytest>=8.0.0
 PyYAML>=6.0.0
 
-# Optional but recommended for fresh environment setup
+# Recommended for clean setup
 # python -m pip install --upgrade pip setuptools wheel
