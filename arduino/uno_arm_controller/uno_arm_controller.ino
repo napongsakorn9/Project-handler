@@ -1,20 +1,18 @@
-#include <Wire.h>
-#include <Adafruit_PWMServoDriver.h>
+/* Include the HCPCA9685 library */
+#include "HCPCA9685.h"
 
-// REQUIRED LIBRARY:
-// Install "Adafruit PWM Servo Driver Library" in Arduino IDE before upload.
-// This is required for PCA9685 operation.
-//
-// IMPORTANT: Arduino Uno Q already has dedicated I2C pins:
-// SDA = 18, SCL = 19
-// Do NOT use A4/A5 as the mapping for Uno Q.
-// Wire.begin() already uses the correct dedicated I2C pins.
+/* I2C slave address for the device/module. For the HCMODU0097 the default I2C address
+   is 0x40 */
+#define  I2CAdd 0x40
 
-Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
+/* Create an instance of the library */
+HCPCA9685 HCPCA9685(I2CAdd);
 
+// Arduino Uno Q I2C pins
 const uint8_t I2C_SDA_PIN = 18;
 const uint8_t I2C_SCL_PIN = 19;
 
+// PCA9685 channel mapping for 6 servos
 const uint8_t PCA_CH_BASE = 0;
 const uint8_t PCA_CH_SHOULDER = 1;
 const uint8_t PCA_CH_ELBOW = 2;
@@ -22,14 +20,17 @@ const uint8_t PCA_CH_WRIST_YAW = 3;
 const uint8_t PCA_CH_WRIST_PITCH = 4;
 const uint8_t PCA_CH_GRIPPER = 5;
 
-const uint8_t PWM_SERVO_COUNT = 6;
 const uint8_t DEBUG_LED = 8;
-const uint16_t SERVOMIN = 150;
-const uint16_t SERVOMAX = 600;
+const uint8_t PWM_SERVO_COUNT = 6;
+
+// Servo safe range and parking positions (smartbuilds-inspired)
+int servoMin[6] = {10, 10, 10, 10, 10, 0};
+int servoMax[6] = {180, 180, 180, 180, 180, 90};
+int parking[6] = {90, 90, 90, 90, 90, 30};
+int currentAngles[6] = {90, 90, 90, 90, 90, 30};
+int previousRawAngles[6] = {90, 90, 90, 90, 90, 30};
 
 String inputBuffer = "";
-byte rawAngles[6] = {90, 90, 90, 90, 90, 30};
-byte previousRawAngles[6] = {90, 90, 90, 90, 90, 30};
 
 void setDebugLed(bool on) {
   digitalWrite(DEBUG_LED, on ? HIGH : LOW);
@@ -39,32 +40,18 @@ int clampAngle(int value) {
   return constrain(value, 0, 180);
 }
 
-uint16_t angleToPwm(int angle) {
-  angle = clampAngle(angle);
-  return map(angle, 0, 180, SERVOMIN, SERVOMAX);
-}
-
 void writePcaServo(uint8_t channel, int angle) {
-  uint16_t pulse = angleToPwm(angle);
+  angle = clampAngle(angle);
   Serial.print("CH");
   Serial.print(channel);
   Serial.print(" angle=");
   Serial.print(angle);
-  Serial.print(" pulse=");
-  Serial.println(pulse);
-  pwm.setPWM(channel, 0, pulse);
+  Serial.print(" -> ");
+  HCPCA9685.Servo(channel, angle);
+  Serial.println(angle);
 }
 
 void applyServoAngles(const int values[6]) {
-  writePcaServo(PCA_CH_1, values[0]);
-  writePcaServo(PCA_CH_2, values[1]);
-  writePcaServo(PCA_CH_3, values[2]);
-  writePcaServo(PCA_CH_4, values[3]);
-  writePcaServo(PCA_CH_5, values[4]);
-  writePcaServo(PCA_CH_6, values[5]);
-}
-
-void applySixServoAngles(const byte values[6]) {
   writePcaServo(PCA_CH_BASE, values[0]);
   writePcaServo(PCA_CH_SHOULDER, values[1]);
   writePcaServo(PCA_CH_ELBOW, values[2]);
@@ -74,14 +61,15 @@ void applySixServoAngles(const byte values[6]) {
 }
 
 void setHomePosition() {
-  int home[6] = {90, 90, 90, 90, 90, 30};
-  applyServoAngles(home);
+  memcpy(currentAngles, parking, sizeof(currentAngles));
+  memcpy(previousRawAngles, parking, sizeof(previousRawAngles));
+  applyServoAngles(currentAngles);
 }
 
 void setDefaultSixServoAngles() {
-  byte home[6] = {90, 90, 90, 90, 90, 30};
-  applySixServoAngles(home);
-  memcpy(previousRawAngles, home, 6);
+  memcpy(currentAngles, parking, sizeof(currentAngles));
+  memcpy(previousRawAngles, parking, sizeof(previousRawAngles));
+  applyServoAngles(currentAngles);
 }
 
 void setup() {
@@ -91,13 +79,12 @@ void setup() {
   Serial.print(", SCL=");
   Serial.println(I2C_SCL_PIN);
 
-  Wire.begin();
-
   pinMode(DEBUG_LED, OUTPUT);
   setDebugLed(false);
 
-  pwm.begin();
-  pwm.setPWMFreq(50);
+  // HCPCA9685 library initialization
+  HCPCA9685.Init(SERVO_MODE);
+  HCPCA9685.Sleep(false);
 
   delay(200);
   setHomePosition();
@@ -145,7 +132,11 @@ void handleCommand(String payload) {
   }
 
   if (payload.indexOf(':') >= 0) {
-    int values[6] = {90, 90, 90, 90, 90, 30};
+    int values[6];
+    for (uint8_t i = 0; i < 6; i++) {
+      values[i] = currentAngles[i];
+    }
+
     int startIndex = 0;
     int commaIndex = payload.indexOf(',');
 
@@ -160,7 +151,7 @@ void handleCommand(String payload) {
         int angle = segment.substring(separator + 1).toInt();
 
         if (servoId >= 1 && servoId <= 6) {
-          values[servoId - 1] = clampAngle(angle);
+          values[servoId - 1] = constrain(angle, servoMin[servoId - 1], servoMax[servoId - 1]);
         }
       }
 
@@ -175,18 +166,21 @@ void handleCommand(String payload) {
       }
     }
 
-    applyServoAngles(values);
+    memcpy(currentAngles, values, sizeof(currentAngles));
+    memcpy(previousRawAngles, currentAngles, sizeof(previousRawAngles));
+    applyServoAngles(currentAngles);
     return;
   }
 
-  // Fallback: 6-byte packet from a simplified 6-servo controller
+  // Fallback: 6-byte packet from simplified control input
   if (payload.length() >= 6) {
-    byte incoming[6] = {0, 0, 0, 0, 0, 0};
+    int incoming[6] = {0, 0, 0, 0, 0, 0};
     for (uint8_t i = 0; i < 6; i++) {
-      incoming[i] = (byte)payload.charAt(i);
+      incoming[i] = constrain((int)payload.charAt(i), servoMin[i], servoMax[i]);
     }
-    applySixServoAngles(incoming);
-    memcpy(previousRawAngles, incoming, 6);
+    memcpy(currentAngles, incoming, sizeof(currentAngles));
+    memcpy(previousRawAngles, incoming, sizeof(previousRawAngles));
+    applyServoAngles(currentAngles);
     return;
   }
 }

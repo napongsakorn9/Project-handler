@@ -17,6 +17,8 @@ class SerialBridge:
         self.baudrate = baudrate
         self.timeout = timeout
         self.serial_conn = None
+        self.last_sent_status: Optional[str] = None
+        self.last_status_at = 0.0
 
         if self.port is None:
             self.port = self._find_port()
@@ -80,9 +82,17 @@ class SerialBridge:
         if self.serial_conn is None or not self.serial_conn.is_open:
             return False
 
+        normalized = str(status).strip().upper()
+        now = time.monotonic()
+
+        if normalized == self.last_sent_status and (now - self.last_status_at) < 0.5:
+            return True
+
         try:
-            self.serial_conn.write(f"STATUS:{status.upper()}\n".encode("utf-8"))
+            self.serial_conn.write(f"STATUS:{normalized}\n".encode("utf-8"))
             self.serial_conn.flush()
+            self.last_sent_status = normalized
+            self.last_status_at = now
             return True
         except (serial.SerialException, OSError):
             return False

@@ -1,10 +1,6 @@
-#include <Wire.h>
-#include <Adafruit_PWMServoDriver.h>
-
-// REQUIRED LIBRARY:
-// Install "Adafruit PWM Servo Driver Library" in Arduino IDE
-
-Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
+#include "HCPCA9685.h"
+#define I2CAdd 0x40
+HCPCA9685 HCPCA9685(I2CAdd);
 
 const uint8_t PCA_CHANNEL = 0;
 const uint16_t SERVOMIN = 150;
@@ -29,14 +25,14 @@ void setServoAngle(uint8_t channel, int angle) {
   Serial.print(angle);
   Serial.print(" pulse=");
   Serial.println(pulse);
-  pwm.setPWM(channel, 0, pulse);
+  HCPCA9685.setPWM(channel, 0, pulse);
 }
 
 void setup() {
   Serial.begin(9600);
   Wire.begin();
-  pwm.begin();
-  pwm.setPWMFreq(50);
+  HCPCA9685.begin();
+  HCPCA9685.setPWMFreq(50);
 
   delay(200);
   setServoAngle(PCA_CHANNEL, 90);
@@ -73,3 +69,5 @@ void handleCommand(String payload) {
     }
   }
 }
+
+int parking[6] = {90, 90, 90, 90, 90, 30};
