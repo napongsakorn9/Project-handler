@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 import cv2
@@ -43,12 +44,50 @@ class LivePredictor:
             min_tracking_confidence=0.7,
         )
         self.bridge = SerialBridge(serial_port) if serial_port else SerialBridge()
+        self.min_confidence = 0.65
+        self.last_valid_prediction = "idle"
+        self.last_valid_command = self.arm.current.copy()
+        self.last_command_time = 0.0
         if self.bridge.serial_conn is None:
             print("Arduino not connected. Running camera prediction only. Use --port /dev/ttyUSB0 or COM3 to enable control.")
         else:
             print(f"Arduino connected on {self.bridge.port}")
             self.bridge.send_command(self.arm.current.copy())
             print(f"Arm initialized to parking pose: {self.arm.current}")
+
+    @staticmethod
+    def _now() -> float:
+        return time.monotonic()
+
+    def _predict_gesture(self, features: np.ndarray) -> str:
+        prediction = self.model.predict(features)
+        try:
+            probabilities = self.model.model.predict_proba(features.reshape(1, -1))[0]
+            max_prob = float(np.max(probabilities))
+            if max_prob < self.min_confidence:
+                return "idle"
+        except Exception:
+            pass
+        return prediction
+
+    def _resolve_runtime_command(self, prediction: str, fallback_command: dict, has_hand: bool):
+        if has_hand and prediction != "idle":
+            self.last_valid_prediction = prediction
+            self.last_valid_command = fallback_command.copy()
+            self.last_command_time = self._now()
+            return prediction, fallback_command
+
+        if has_hand and prediction == "idle":
+            self.last_valid_prediction = "idle"
+            self.last_valid_command = PARKING_POSITION.copy()
+            self.last_command_time = self._now()
+            return "idle", PARKING_POSITION.copy()
+
+        now = self._now()
+        if (now - self.last_command_time) < 0.35:
+            return self.last_valid_prediction, self.last_valid_command.copy()
+
+        return "idle", PARKING_POSITION.copy()
 
     def run(self, camera_index: int = 0):
         cap = cv2.VideoCapture(camera_index)
@@ -81,12 +120,21 @@ class LivePredictor:
                 }
 
                 features = extract_landmark_features(points)
-                prediction = self.model.predict(features)
-                continuous = self.gesture_controller.continuous_command(hand, frame.shape[1], frame.shape[0])
-                command = self.arm.apply_continuous_position(
-                    base_angle=continuous["base_angle"],
-                    elbow_angle=continuous["elbow_angle"],
-                    gripper_angle=continuous["gripper_angle"],
+                prediction = self._predict_gesture(features)
+                if prediction == "idle":
+                    command = self.arm.hold()
+                else:
+                    continuous = self.gesture_controller.continuous_command(hand, frame.shape[1], frame.shape[0])
+                    command = self.arm.apply_continuous_position(
+                        base_angle=continuous["base_angle"],
+                        elbow_angle=continuous["elbow_angle"],
+                        gripper_angle=continuous["gripper_angle"],
+                    )
+
+                prediction, command = self._resolve_runtime_command(
+                    prediction=prediction,
+                    fallback_command=command,
+                    has_hand=True,
                 )
 
                 if self.bridge.serial_conn is not None:
@@ -112,9 +160,14 @@ class LivePredictor:
                     2,
                 )
             else:
-                command = self.arm.hold()
+                prediction, command = self._resolve_runtime_command(
+                    prediction="idle",
+                    fallback_command=self.last_valid_command.copy() if self.last_valid_command else PARKING_POSITION.copy(),
+                    has_hand=False,
+                )
                 if self.bridge.serial_conn is not None:
                     self.bridge.send_command(command)
+                    self.bridge.send_status(prediction)
 
             cv2.imshow("Live Hand Gesture Control", frame)
             if cv2.waitKey(1) & 0xFF == ord("q"):

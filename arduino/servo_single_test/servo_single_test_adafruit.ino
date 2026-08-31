@@ -6,7 +6,7 @@
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
 
 #define servoMin 150
-#define servoMax 1000
+#define servoMax 600
 
 const uint8_t PCA_CHANNEL = 0;
 
@@ -32,6 +32,7 @@ void setup() {
   pwm.setPWMFreq(50);
 
   delay(200);
+  Serial.println("BOOT: ADAFRUIT_SINGLE_SERVO_TEST");
   setServoAngle(PCA_CHANNEL, 90);
 
   Serial.println("READY: send 0:30 or 0:90 or 0:150");

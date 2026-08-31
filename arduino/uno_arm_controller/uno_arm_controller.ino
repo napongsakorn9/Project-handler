@@ -1,14 +1,10 @@
-/* Include the HCPCA9685 library */
-#include "HCPCA9685.h"
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
 
-/* I2C slave address for the device/module. For the HCMODU0097 the default I2C address
-   is 0x40 */
-#define  I2CAdd 0x40
-
-/* Create an instance of the library */
-HCPCA9685 HCPCA9685(I2CAdd);
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 
 // Arduino Uno Q I2C pins
+// For Uno Q / Uno-compatible boards, the hardware I2C pins are SDA=18 and SCL=19.
 const uint8_t I2C_SDA_PIN = 18;
 const uint8_t I2C_SCL_PIN = 19;
 
@@ -42,13 +38,16 @@ int clampAngle(int value) {
 
 void writePcaServo(uint8_t channel, int angle) {
   angle = clampAngle(angle);
+  uint16_t pulse = map(angle, 0, 180, 150, 600);
+
   Serial.print("CH");
   Serial.print(channel);
   Serial.print(" angle=");
   Serial.print(angle);
-  Serial.print(" -> ");
-  HCPCA9685.Servo(channel, angle);
-  Serial.println(angle);
+  Serial.print(" pulse=");
+  Serial.println(pulse);
+
+  pwm.setPWM(channel, 0, pulse);
 }
 
 void applyServoAngles(const int values[6]) {
@@ -82,14 +81,14 @@ void setup() {
   pinMode(DEBUG_LED, OUTPUT);
   setDebugLed(false);
 
-  // HCPCA9685 library initialization
-  HCPCA9685.Init(SERVO_MODE);
-  HCPCA9685.Sleep(false);
+  Wire.begin();
+  pwm.begin();
+  pwm.setPWMFreq(50);
 
   delay(200);
   setHomePosition();
   setDefaultSixServoAngles();
-  Serial.println("READY");
+  Serial.println("READY: ADAFRUIT_PCA9685_6SERVO");
 }
 
 void loop() {
